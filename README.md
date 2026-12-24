@@ -50,8 +50,11 @@ node scripts/build-slim.js
 
 非交互可一条：`npm run update`
 
-GitHub Actions `.github/workflows/update-data.yml` 每天（北京时间凌晨 2 点）自动执行同一流程，
-抓取失败或数量不足（<2000）会自动放弃，不会用残数据覆盖线上。
+**推荐在本机（国内网络）更新**：抓取完成后 `git push`，GitHub Actions 的 `deploy-pages.yml` 会自动把 `public/` 部署到 Cloudflare Pages。
+
+> 关于自动抓取：GitHub 托管 runner 在境外，访问 teacher.njfu.edu.cn 可能超时（实测 ETIMEDOUT）。
+> `update-data.yml` 每天定时任务里带连通性预检，**连不上时会跳过并保留现有数据，不会破坏线上**。
+> 所以数据更新以本机 `npm run update && git push` 为准。
 
 ## 硬指标评分（满分 100）
 
