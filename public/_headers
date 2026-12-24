@@ -1,0 +1,13 @@
+# Cloudflare Pages / Netlify 静态托管头规则
+# data/ 下的数据与元信息必须禁缓存，否则「实时刷新」会读到旧数据
+
+/data/*
+  Cache-Control: no-cache, no-store, must-revalidate
+  Access-Control-Allow-Origin: *
+
+/index.html
+  Cache-Control: no-cache, must-revalidate
+
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin

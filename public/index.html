@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>南京林业大学科研导师硬指标筛查器</title>
+<link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+<div id="splash" class="splash">
+  <div class="splashInner">
+    <div class="splashLogo">
+      <svg viewBox="0 0 120 120" width="152" height="152" aria-hidden="true">
+        <circle class="ring ring1" cx="60" cy="60" r="52" fill="none" stroke-width="2"/>
+        <circle class="ring ring2" cx="60" cy="60" r="40" fill="none" stroke-width="2"/>
+        <circle class="ring ring3" cx="60" cy="60" r="28" fill="none" stroke-width="2"/>
+        <text class="splashMark" x="60" y="60" text-anchor="middle" dominant-baseline="central">NJFU</text>
+      </svg>
+    </div>
+    <h2 class="splashTitle">科研导师硬指标筛查器</h2>
+    <p class="splashSub" id="splashSub">正在连接数据源…</p>
+    <div class="splashBar"><div class="splashBarFill" id="splashBarFill"></div></div>
+    <div class="splashSteps">
+      <span class="step" data-step="connect">连接</span>
+      <span class="step" data-step="roster">名录</span>
+      <span class="step" data-step="render">渲染</span>
+    </div>
+  </div>
+</div>
+<div class="app">
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo">NJFU</div>
+      <div>
+        <h1>科研导师硬指标筛查器</h1>
+        <p class="sub" id="metaLine">正在加载数据…</p>
+        <p class="sub" id="syncLine">◌ 正在连接数据源…</p>
+      </div>
+    </div>
+    <div class="topActions">
+      <input type="search" id="searchBox" placeholder="搜索姓名 / 方向 / 单位 / 邮箱…" autocomplete="off" />
+      <button id="refreshBtn" class="btn ghost" title="重新拉取最新数据">刷新数据</button>
+      <button id="resetBtn" class="btn ghost">重置筛选</button>
+      <button id="exportBtn" class="btn primary">导出 CSV</button>
+    </div>
+  </header>
+
+  <div class="body">
+    <aside class="sidebar">
+      <div class="filterGroup">
+        <h3>导师身份</h3>
+        <label class="chk"><input type="checkbox" id="fTutor" checked /> <span>仅看硕导 / 博导</span></label>
+        <label class="chk"><input type="checkbox" id="fDoctor" /> <span>仅看博士生导师</span></label>
+        <label class="chk"><input type="checkbox" id="fHasQuota" /> <span>仅看明确招生</span></label>
+      </div>
+
+      <div class="filterGroup">
+        <h3>职称</h3>
+        <div id="rankFilters" class="chips"></div>
+      </div>
+
+      <div class="filterGroup">
+        <h3>学院 / 单位</h3>
+        <select id="unitSelect" multiple size="10"></select>
+        <p class="hint">按住 Ctrl / Shift 可多选</p>
+      </div>
+
+      <div class="filterGroup">
+        <h3>硬指标门槛</h3>
+        <label class="sliderRow">
+          <span>最低综合分</span>
+          <input type="range" id="minScore" min="0" max="100" value="0" />
+          <b id="minScoreVal">0</b>
+        </label>
+        <label class="sliderRow">
+          <span>国家级项目 ≥</span>
+          <input type="range" id="minFund" min="0" max="8" value="0" />
+          <b id="minFundVal">0</b>
+        </label>
+        <label class="sliderRow">
+          <span>论文数 ≥</span>
+          <input type="range" id="minPaper" min="0" max="50" value="0" />
+          <b id="minPaperVal">0</b>
+        </label>
+        <label class="sliderRow">
+          <span>最高论文层级 ≥</span>
+          <select id="minTier">
+            <option value="0">不限</option>
+            <option value="1">一般期刊</option>
+            <option value="2">中文核心</option>
+            <option value="3">SCI 二区</option>
+            <option value="4">SCI 一区 / CCF-A</option>
+            <option value="5">顶刊 / 顶会</option>
+          </select>
+        </label>
+      </div>
+
+      <div class="filterGroup">
+        <h3>论文关键词</h3>
+        <input type="text" id="paperKw" placeholder="如 CVPR / Nature / 遥感" />
+      </div>
+    </aside>
+
+    <main class="main">
+      <div class="statBar" id="statBar"></div>
+      <div class="tableWrap">
+        <table class="tbl">
+          <thead>
+            <tr>
+              <th class="colRank sortable" data-sort="score">综合分</th>
+              <th class="colName sortable" data-sort="name">姓名</th>
+              <th class="colUnit">单位</th>
+              <th class="colTitle">职称</th>
+              <th class="colFlag">导师资格</th>
+              <th class="colNum sortable" data-sort="fundCount">国家级项目</th>
+              <th class="colNum sortable" data-sort="paperCount">论文数</th>
+              <th class="colNum sortable" data-sort="paperT4">高水平论文</th>
+              <th class="colNum sortable" data-sort="majorCount">招生专业</th>
+              <th class="colDir">研究方向</th>
+              <th class="colLink">主页</th>
+            </tr>
+          </thead>
+          <tbody id="tbody"></tbody>
+        </table>
+        <div id="empty" class="empty" hidden>没有符合条件的导师，试着放宽筛选条件。</div>
+      </div>
+      <div class="pager" id="pager"></div>
+    </main>
+  </div>
+
+  <!-- 详情抽屉 -->
+  <div class="drawerMask" id="drawerMask" hidden></div>
+  <aside class="drawer" id="drawer" hidden>
+    <button class="drawerClose" id="drawerClose">×</button>
+    <div id="drawerBody"></div>
+  </aside>
+</div>
+
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

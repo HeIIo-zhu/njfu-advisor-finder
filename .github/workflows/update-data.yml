@@ -1,0 +1,102 @@
+name: 自动更新导师数据
+
+on:
+  schedule:
+    # 每天 UTC 18:00（北京时间凌晨 2:00）重抓一次，避开官网高峰
+    - cron: '0 18 * * *'
+  workflow_dispatch:
+    inputs:
+      force:
+        description: '跳过连通性预检，强制抓取'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-data
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: 检出仓库
+        uses: actions/checkout@v4
+
+      - name: 准备 Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: 预检官网连通性
+        id: probe
+        shell: bash
+        run: |
+          if [ "${{ inputs.force }}" = "true" ]; then
+            echo "reachable=true" >> "$GITHUB_OUTPUT"
+            echo "已选择强制抓取，跳过预检"
+            exit 0
+          fi
+          code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 \
+            'https://teacher.njfu.edu.cn/jsjs/list.htm' || echo 000)
+          echo "官网返回 HTTP $code"
+          if [ "$code" = "200" ]; then
+            echo "reachable=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "reachable=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::GitHub 托管节点无法访问南京林业大学教师主页，本次跳过抓取，线上数据保持不变"
+          fi
+
+      - name: 抓取全校教师数据（写入临时文件）
+        if: steps.probe.outputs.reachable == 'true'
+        shell: bash
+        run: |
+          mkdir -p .tmp
+          node src/scrape.js --detail --out=.tmp/teachers.pending.json
+
+      - name: 校验抓取结果
+        if: steps.probe.outputs.reachable == 'true'
+        shell: bash
+        run: node scripts/verify-data.js .tmp/teachers.pending.json
+
+      - name: 校验通过后才替换线上数据
+        if: steps.probe.outputs.reachable == 'true'
+        shell: bash
+        run: |
+          mv .tmp/teachers.pending.json public/data/teachers.json
+          node scripts/write-meta.js
+          node scripts/build-slim.js
+          rm -rf .tmp
+          echo "数据已更新，生成时间：$(node -p "require('./public/data/meta.json').generatedAt")"
+
+      - name: 提交更新（数据无变化则跳过）
+        id: commit
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add public/data/teachers.json public/data/meta.json public/data/teachers.slim.json public/data/details.json
+          if git diff --cached --quiet; then
+            echo "数据与线上一致，无需提交"
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            git commit -m "chore: 自动更新导师数据 $(date -u +%Y-%m-%d)"
+            git push
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            echo "已推送新数据"
+          fi
+
+      # 若配置了 Cloudflare Deploy Hook（仓库 Secrets 里的 CF_DEPLOY_HOOK），主动触发一次构建
+      - name: 触发 Cloudflare Pages 重新部署
+        if: steps.commit.outputs.changed == 'true'
+        env:
+          CF_DEPLOY_HOOK: ${{ secrets.CF_DEPLOY_HOOK }}
+        run: |
+          if [ -n "$CF_DEPLOY_HOOK" ]; then
+            curl -fsS -X POST "$CF_DEPLOY_HOOK" && echo "Cloudflare Pages 构建已触发"
+          else
+            echo "未配置 CF_DEPLOY_HOOK；可用 wrangler pages deploy 手动更新线上"
+          fi
