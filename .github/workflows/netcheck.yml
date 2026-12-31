@@ -1,0 +1,77 @@
+name: 网络诊断（临时）
+on:
+  workflow_dispatch:
+
+jobs:
+  netcheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: DNS 解析
+        run: |
+          echo "--- A ---"; getent ahostsv4 teacher.njfu.edu.cn | head -5
+          echo "--- AAAA ---"; getent ahostsv6 teacher.njfu.edu.cn | head -5
+          echo "--- dig ---"; (dig +short teacher.njfu.edu.cn A; dig +short teacher.njfu.edu.cn AAAA) 2>/dev/null || true
+
+      - name: curl 对比（页面 vs 接口 POST）
+        run: |
+          echo "=== curl GET list.htm ==="
+          curl -sS -o /dev/null -w "http=%{http_code} ip=%{remote_ip} time=%{time_total}s\n" --max-time 20 'https://teacher.njfu.edu.cn/jsjs/list.htm' || echo "curl GET 失败"
+          echo "=== curl -4 GET list.htm ==="
+          curl -4 -sS -o /dev/null -w "http=%{http_code} ip=%{remote_ip} time=%{time_total}s\n" --max-time 20 'https://teacher.njfu.edu.cn/jsjs/list.htm' || echo "curl -4 失败"
+          echo "=== curl POST generalQuery ==="
+          curl -sS -o /tmp/q.json -w "http=%{http_code} ip=%{remote_ip} time=%{time_total}s\n" --max-time 20 -X POST \
+            -H 'Content-Type: application/x-www-form-urlencoded; charset=utf-8' \
+            -H 'User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36' \
+            -H 'Referer: https://teacher.njfu.edu.cn/jsjs/list.htm' -H 'Origin: https://teacher.njfu.edu.cn' \
+            --data-urlencode 'pageIndex=1' --data-urlencode 'rows=1' \
+            --data-urlencode 'conditions=[{"field":"language","value":"1","judge":"="},{"field":"published","value":"1","judge":"="}]' \
+            --data-urlencode 'orders=[{"field":"exField5","type":"asc"}]' \
+            --data-urlencode 'returnInfos=[{"field":"title","name":"title"}]' \
+            --data-urlencode 'articleType=1' --data-urlencode 'level=0' --data-urlencode 'pageEvent=doSearchByPage' \
+            'https://teacher.njfu.edu.cn/_wp3services/generalQuery?queryObj=teacherHome' || echo "curl POST 失败"
+          head -c 200 /tmp/q.json 2>/dev/null; echo
+
+      - name: Node fetch 对比（默认 / ipv4first）
+        run: |
+          cat > /tmp/nf.mjs <<'JS'
+          const U = 'https://teacher.njfu.edu.cn/_wp3services/generalQuery?queryObj=teacherHome';
+          const body = new URLSearchParams({
+            pageIndex: '1', rows: '1',
+            conditions: JSON.stringify([{ field: 'language', value: '1', judge: '=' }, { field: 'published', value: '1', judge: '=' }]),
+            orders: JSON.stringify([{ field: 'exField5', type: 'asc' }]),
+            returnInfos: JSON.stringify([{ field: 'title', name: 'title' }]),
+            articleType: '1', level: '0', pageEvent: 'doSearchByPage',
+          });
+          const headers = {
+            'Content-Type': 'application/x-www-form-urlencoded; charset=utf-8',
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+            Referer: 'https://teacher.njfu.edu.cn/jsjs/list.htm',
+            Origin: 'https://teacher.njfu.edu.cn',
+          };
+          async function test(label, url, init, timeoutMs = 15000) {
+            const c = new AbortController();
+            const t = setTimeout(() => c.abort(), timeoutMs);
+            const t0 = Date.now();
+            try {
+              const r = await fetch(url, { ...init, signal: c.signal });
+              const txt = await r.text();
+              console.log(`${label}: HTTP ${r.status} ${(Date.now() - t0)}ms len=${txt.length} head=${txt.slice(0, 80).replace(/\n/g, ' ')}`);
+            } catch (e) {
+              const c0 = e.cause;
+              console.log(`${label}: FAIL ${(Date.now() - t0)}ms ${e.message} | cause=${c0?.code || c0?.name || ''} | addrs=${(c0?.errors || []).map((x) => `${x.code}@${x.address || ''}`).join(',')}`);
+            } finally { clearTimeout(t); }
+          }
+          await test('node GET list.htm(默认)', 'https://teacher.njfu.edu.cn/jsjs/list.htm', {});
+          await test('node POST generalQuery(默认)', U, { method: 'POST', headers, body });
+          console.log('--- 切 ipv4first ---');
+          const dns = await import('node:dns');
+          dns.setDefaultResultOrder('ipv4first');
+          await test('node GET list.htm(ipv4first)', 'https://teacher.njfu.edu.cn/jsjs/list.htm', {});
+          await test('node POST generalQuery(ipv4first)', U, { method: 'POST', headers, body });
+          JS
+          node /tmp/nf.mjs
