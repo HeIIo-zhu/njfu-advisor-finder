@@ -2,6 +2,15 @@
 // 退出码 0 = 接口可达且返回人数正常；1 = 不可达（GitHub Actions 据此跳过本次抓取，保持线上数据不变）
 // 背景：只探测 list.htm 页面会误判（页面 200 但接口 POST 超时），导致定时任务每天失败发邮件
 
+import dns from 'node:dns';
+import net from 'node:net';
+
+// 跨境环境（如 GitHub Actions）修复：Node 的 autoSelectFamily 单地址连接尝试默认仅 250ms，
+// 而连国内站点常需 1~2 秒，会在 250ms 就被判 ETIMEDOUT（同机 curl 用系统默认超时则正常）。
+// 这里强制 IPv4 优先并关闭 autoSelectFamily，行为与 curl 一致。
+dns.setDefaultResultOrder('ipv4first');
+if (typeof net.setDefaultAutoSelectFamily === 'function') net.setDefaultAutoSelectFamily(false);
+
 const URL = 'https://teacher.njfu.edu.cn/_wp3services/generalQuery?queryObj=teacherHome';
 const UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 ' +

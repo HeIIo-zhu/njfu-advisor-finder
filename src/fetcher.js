@@ -2,6 +2,15 @@
 // - 名录：POST /_wp3services/generalQuery?queryObj=teacherHome（返回 JSON，全校约 2539 人）
 // - 详情：逐人抓主页 HTML，解析导师资格、招生专业、个人简介、研究方向、科研项目、研究成果、获奖情况
 
+import dns from 'node:dns';
+import net from 'node:net';
+
+// 跨境环境（如 GitHub Actions）修复：Node 的 autoSelectFamily 单地址连接尝试默认仅 250ms，
+// 而连国内站点常需 1~2 秒，会在 250ms 就被判 ETIMEDOUT（同机 curl 用系统默认超时则正常）。
+// 这里强制 IPv4 优先并关闭 autoSelectFamily，行为与 curl 一致。
+dns.setDefaultResultOrder('ipv4first');
+if (typeof net.setDefaultAutoSelectFamily === 'function') net.setDefaultAutoSelectFamily(false);
+
 export const BASE = 'https://teacher.njfu.edu.cn';
 const SEARCH_API = `${BASE}/_wp3services/generalQuery?queryObj=teacherHome`;
 const LIST_REFERER = `${BASE}/jsjs/list.htm`;
