@@ -31,7 +31,7 @@ jobs:
         with:
           node-version: '22'
 
-      - name: 预检官网连通性
+      - name: 预检抓取接口连通性
         id: probe
         shell: bash
         run: |
@@ -40,30 +40,35 @@ jobs:
             echo "已选择强制抓取，跳过预检"
             exit 0
           fi
-          code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 \
-            'https://teacher.njfu.edu.cn/jsjs/list.htm' || echo 000)
-          echo "官网返回 HTTP $code"
-          if [ "$code" = "200" ]; then
+          # 用与抓取器相同的 Node fetch + POST generalQuery 探测（只探 list.htm 会误判）
+          if node scripts/probe.mjs; then
             echo "reachable=true" >> "$GITHUB_OUTPUT"
           else
             echo "reachable=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::GitHub 托管节点无法访问南京林业大学教师主页，本次跳过抓取，线上数据保持不变"
+            echo "::warning::GitHub 托管节点无法访问南京林业大学名录接口，本次跳过抓取，线上数据保持不变（如需更新请在本机运行 npm run update）"
           fi
 
       - name: 抓取全校教师数据（写入临时文件）
+        id: scrape
         if: steps.probe.outputs.reachable == 'true'
         shell: bash
         run: |
           mkdir -p .tmp
-          node src/scrape.js --detail --out=.tmp/teachers.pending.json
+          if node src/scrape.js --detail --out=.tmp/teachers.pending.json; then
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::抓取失败（GitHub 节点访问南林官网不稳定），跳过本次更新，线上数据保持不变"
+            rm -rf .tmp
+          fi
 
       - name: 校验抓取结果
-        if: steps.probe.outputs.reachable == 'true'
+        if: steps.scrape.outputs.ok == 'true'
         shell: bash
         run: node scripts/verify-data.js .tmp/teachers.pending.json
 
       - name: 校验通过后才替换线上数据
-        if: steps.probe.outputs.reachable == 'true'
+        if: steps.scrape.outputs.ok == 'true'
         shell: bash
         run: |
           mv .tmp/teachers.pending.json public/data/teachers.json
@@ -74,6 +79,7 @@ jobs:
 
       - name: 提交更新（数据无变化则跳过）
         id: commit
+        if: steps.scrape.outputs.ok == 'true'
         shell: bash
         run: |
           git config user.name "github-actions[bot]"
